@@ -78,6 +78,28 @@ test('comparison stops at the same day and skips a half first month', () => {
   const a = C.analyze(s, '2027-03-10'); eq(a.past, ['2027-02']);
   eq(a.compare, [{ cat: 'fun', now: 5000, avg: 2000, diff: 3000 }]); eq(a.usual, [{ cat: 'fun', amt: 11000 }]); assert.equal(a.more.cat, 'fun');
 });
+test('entries from before setup are history and never change what is left', () => {
+  const s = base({ today: '2026-12-31', left: 0 }), jan = C.monthRow(s, '2027-01').left;
+  ex(s, '2026-10-05', 3000); ex(s, '2026-12-10', 20000, 'groceries');
+  let r = C.monthRow(s, '2026-12');
+  eq([r.left, r.before, r.spent, r.byCat.groceries], [0, 27000, 20000, 20000]);
+  ex(s, '2026-12-11', 40000); r = C.monthRow(s, '2026-12');            // more than the plan allowed
+  eq([r.left, r.before, r.carry], [0, 0, 13000]);
+  s.goals.push({ id: 'g', name: 'Trip', target: 100000, start: 0, color: 0 });
+  s.saves.push({ id: 'a', goal: 'g', amt: 5000, date: '2026-12-03', from: 'budget' }); s.extras.push({ id: 'b', amt: 9000, date: '2026-12-04', source: 'family' });
+  assert.equal(C.monthRow(s, '2026-12').left, 0); assert.equal(C.monthRow(s, '2027-01').left, jan);
+  r = C.monthRow(s, '2026-10'); eq([r.past, r.spent, r.byCat.fun], [true, 3000, 3000]); assert.equal(C.monthRow(s, '2026-09').spent, 0);
+  ex(s, '2026-12-31', 500); assert.equal(C.monthRow(s, '2026-12').left, -500); assert.equal(C.monthRow(s, '2027-01').left, jan);
+  eq(C.checkBackup(JSON.stringify(s)), s);
+});
+test('analyzer uses past months, but not half-filled ones', () => {
+  const s = base({ today: '2026-12-31', left: 0 });
+  ex(s, '2026-10-20', 9000); ex(s, '2026-11-02', 4000); ex(s, '2026-11-20', 2000);
+  for (const d of ['01', '05', '12', '20']) ex(s, `2026-12-${d}`, 2000);
+  const a = C.analyze(s, '2026-12-31');
+  eq(a.past, ['2026-11']); eq(a.compare, [{ cat: 'fun', now: 8000, avg: 6000, diff: 2000 }]); assert.equal(a.status, 'ok');
+  eq(C.analyze(s, '2027-01-05').past, ['2026-11', '2026-12']);
+});
 test('backup survives a round trip and bad files are refused', () => {
   const s = base(); ex(s, '2027-01-05', 2000); eq(C.checkBackup(JSON.stringify(s)), s);
   for (const f of ['nope', '{}', 'null', JSON.stringify({ ...s, v: 2 }), JSON.stringify({ ...s, income: [] }), JSON.stringify({ ...s, expenses: [{ id: 'x', amt: -5, date: '2027-01-01', cat: 'fun' }] }), JSON.stringify({ ...s, saves: [{ id: 'x', amt: 5, date: '2027-01-01', goal: 'missing', from: 'budget' }] })]) assert.throws(() => C.checkBackup(f));

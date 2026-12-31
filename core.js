@@ -78,7 +78,21 @@ export const activeBills = (s, m) => s.bills.map((b) => ({ ...b, amt: valueAt(b.
 const inMonth = (list, m) => list.filter((x) => monthOf(x.date) === m);
 const sum = (list) => list.reduce((t, x) => t + x.amt, 0);
 
-// One row per month, from the first month up to `upto`.
+// Entries dated before setup are history. The amount left that was typed in at setup already includes them.
+export const isPast = (s, day) => day < s.startDay;
+export const earliest = (s) => addMonths(monthOf(s.startDay), -24) + '-01';
+function byCat(es, bills) {
+  const t = {}; for (const c of SPEND) t[c.id] = 0;
+  for (const e of es) t[cat(e.cat).id] += e.amt;
+  return { ...t, bills };
+}
+// A month before the app was set up. Its income and bills are unknown, so it has spending but no money left.
+function pastRow(s, m) {
+  const es = inMonth(s.expenses, m);
+  return { m, past: true, spent: sum(es), byCat: byCat(es, 0) };
+}
+
+// One row per month, from the month of setup up to `upto`.
 export function ledger(s, upto) {
   const rows = []; let carry = 0;
   const first = monthOf(s.startDay);
@@ -88,12 +102,12 @@ export function ledger(s, upto) {
   for (const v of s.saves) if (v.from === 'budget') at(monthOf(v.date)).v.push(v);
   for (let m = first; m <= upto; m = addMonths(m, 1)) {
     const g = by[m] || { e: [], x: [], v: [] };
-    const adj = m === first ? s.adj : 0;
+    // Earlier entries in the month of setup fill in the gap, so what is left stays the same.
+    const old = (l) => m === first ? l.filter((x) => isPast(s, x.date)) : [];
+    const early = sum(old(g.e));
+    const adj = m === first ? s.adj + early + sum(old(g.v)) - sum(old(g.x)) : 0;
     const r = { m, income: valueAt(s.income, m), carry: carry + Math.max(adj, 0), before: Math.max(-adj, 0),
-      extra: sum(g.x), bills: billsIn(s, m), spent: sum(g.e), toSavings: sum(g.v), byCat: {} };
-    for (const c of SPEND) r.byCat[c.id] = 0;
-    for (const e of g.e) r.byCat[cat(e.cat).id] += e.amt;
-    r.byCat.bills = r.bills;
+      extra: sum(g.x), bills: billsIn(s, m), spent: sum(g.e), toSavings: sum(g.v), early, byCat: byCat(g.e, billsIn(s, m)) };
     r.total = r.income + r.carry + r.extra;
     r.left = r.total - r.before - r.bills - r.spent - r.toSavings;
     rows.push(r);
@@ -101,7 +115,7 @@ export function ledger(s, upto) {
   }
   return rows;
 }
-export const monthRow = (s, m) => ledger(s, m).at(-1);
+export const monthRow = (s, m) => m < monthOf(s.startDay) ? pastRow(s, m) : ledger(s, m).at(-1);
 export function perDay(row, today) {
   const n = daysIn(row.m) - dayNum(today) + 1;
   return Math.max(0, Math.floor(row.left / n));
@@ -151,10 +165,11 @@ export function bigSpends(s, today) {
 
 export function analyze(s, today) {
   const m = monthOf(today), d = dayNum(today), n = daysIn(m), first = monthOf(s.startDay);
-  const rows = ledger(s, m), row = rows.at(-1);
+  const row = monthRow(s, m);
+  const firstDay = (x) => Math.min(...inMonth(s.expenses, x).map((e) => dayNum(e.date)));    // Infinity when empty
   const mine = inMonth(s.expenses, m).filter((e) => e.date <= today);
   const big = bigSpends(s, today);
-  const elapsed = d - (m === first ? dayNum(s.startDay) : 1) + 1;
+  const elapsed = d - (m === first ? Math.min(dayNum(s.startDay), firstDay(m)) : 1) + 1;
   const res = { row, big, compare: [], past: [], usual: [], warn: null, status: 'learning' };
 
   // Pace: normal days repeat, big one-off days don't.
@@ -176,8 +191,10 @@ export function analyze(s, today) {
   }
   if (row.left < 0) res.status = 'over';
 
-  // Compare with up to three earlier months, up to the same day. A first month that began late is left out.
-  const usable = rows.slice(0, -1).filter((r) => r.m !== first || dayNum(s.startDay) <= 3).slice(-3);
+  // Compare with up to three earlier months, up to the same day. A month up to setup only
+  // counts if it was recorded from its first days on, so a half-filled one doesn't look cheap.
+  const full = (x) => x > first || (x === first && dayNum(s.startDay) <= 3) || firstDay(x) <= 7;
+  const usable = [-3, -2, -1].map((k) => addMonths(m, k)).filter(full).map((x) => monthRow(s, x));
   res.past = usable.map((r) => r.m);
   if (usable.length) {
     for (const c of SPEND) {

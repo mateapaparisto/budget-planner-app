@@ -83,7 +83,7 @@ const extraRow = (x, sub) => `<button data-act="editExtra" data-v="${esc(x.id)}"
 const saveRow = (v, sub) => `<button data-act="editSave" data-v="${esc(v.id)}">${badge('save', SAVEC, '#33161D')}<span class="t"><span>To ${esc(goalOf(v.goal).name)}</span><span>${sub ?? ''}${v.from === 'budget' ? (sub ? 'from my budget' : 'From my budget') : sub ? 'outside money' : 'Outside money'}</span></span><span class="v">${eur(v.amt)}</span></button>`;
 
 function cal() {
-  const t = today(), now = monthOf(t), first = monthOf(s.startDay);
+  const t = today(), now = monthOf(t), first = monthOf(C.earliest(s));
   calM ||= now; if (!calD || monthOf(calD) !== calM) calD = calM === now ? t : calM + '-01';
   const row = C.monthRow(s, calM), n = C.daysIn(calM), lead = (C.toDate(calM + '-01').getDay() + 6) % 7;
   const by = {}; for (const e of s.expenses) if (monthOf(e.date) === calM) (by[e.date] ||= []).push(e);
@@ -97,12 +97,12 @@ function cal() {
   }
   const es = by[calD] || [], xs = s.extras.filter((x) => x.date === calD), vs = s.saves.filter((v) => v.date === calD);
   const total = es.reduce((a, e) => a + e.amt, 0), empty = !es.length && !xs.length && !vs.length;
-  const ok = calD <= t && calD >= first + '-01';
+  const ok = calD <= t;
   return `<header class="head" style="padding-bottom:10px"><div class="row sp"><button class="icon" data-act="mon" data-v="-1" aria-label="Previous month"${calM <= first ? ' disabled style="opacity:.25"' : ''}>${ic('back', 24, 2.4)}</button><h1>${monthName(calM)}${calM.slice(0, 4) !== now.slice(0, 4) ? ' ' + calM.slice(0, 4) : ''}</h1><button class="icon" data-act="mon" data-v="1" aria-label="Next month"${calM >= now ? ' disabled style="opacity:.25"' : ''}>${ic('next', 24, 2.4)}</button></div><p>${eur(row.spent)} spent, not counting bills</p></header>
 <main style="padding:0 16px"><div class="wk"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div><div class="days">${cells}</div>
 <div class="legend">${SPEND.map((c) => `<span><i style="background:${c.color}"></i>${c.name}</span>`).join('')}</div>
 <div class="row sp"><h2>${longDay(calD)}</h2>${total ? `<span class="b">${eur(total)}</span>` : ''}</div>
-${empty ? `<p class="mut" style="margin:8px 0 12px">${calD > t ? 'Nothing here yet.' : calD === t ? 'Nothing spent yet today.' : 'You spent nothing this day.'}</p>` : `<div class="list" style="margin-bottom:8px">${es.map((e) => expRow(e)).join('')}${xs.map((x) => extraRow(x)).join('')}${vs.map((v) => saveRow(v)).join('')}</div>`}
+${empty ? `<p class="mut" style="margin:8px 0 12px">${calD > t ? 'Nothing here yet.' : calD === t ? 'Nothing spent yet today.' : C.isPast(s, calD) ? 'Nothing added for this day.' : 'You spent nothing this day.'}</p>` : `<div class="list" style="margin-bottom:8px">${es.map((e) => expRow(e)).join('')}${xs.map((x) => extraRow(x)).join('')}${vs.map((v) => saveRow(v)).join('')}</div>`}
 ${ok ? `<button class="btn alt" data-act="add" data-v="${calD}">Add expense ${calD === t ? 'today' : 'on this day'}</button>` : ''}</main>`;
 }
 
@@ -138,10 +138,10 @@ function ana() {
   const mx = Math.max(...a.compare.map((c) => Math.abs(c.diff)), 1);
   return `<header class="head fill"><h1>${h}</h1><p style="margin-top:8px">${sub}</p></header><main>
 ${tips.length ? `<h2>${a.warn ? 'What you could cut' : 'What stood out'}</h2><div class="list">${tips.map(([i, x, y, z]) => `<div>${i}<span class="t"><span>${x}</span><span>${y}</span></span><span class="v teal">${z}</span></div>`).join('')}</div>` : a.status !== 'learning' && a.status !== 'over' ? `<div class="note row">${ic('check', 24, 2.6)}<span>No unusually big spends this month.</span></div>` : ''}
-${a.compare.length ? `<section class="block"><h2>${a.past.length > 1 ? `Compared with the last ${a.past.length} months` : `Compared with ${monthName(a.past[0])}`}</h2><p class="sm mut">What you’d spent by the ${nth(d)}</p><div style="margin-top:8px">${a.compare.map((c) => {
+${a.compare.length ? `<section class="block"><h2>Compared with ${C.joinWords(a.past.map(monthName))}</h2><p class="sm mut">What you’d spent by the ${nth(d)}</p><div style="margin-top:8px">${a.compare.map((c) => {
     const w = Math.abs(c.diff) / mx * 48, tx = eurRound(Math.abs(c.diff)), even = Math.abs(c.diff) < 50;
     return `<div class="cmp"><span>${cat(c.cat).name}</span><div class="l">${c.diff < 0 && !even ? `${tx} less<i style="width:${w}%;max-width:62px;background:var(--teal);border-radius:6px 0 0 6px"></i>` : ''}</div><div>${even ? '<span style="padding-left:8px">same</span>' : c.diff > 0 ? `<i style="width:${w}%;max-width:62px;background:var(--wine);border-radius:0 6px 6px 0"></i>${tx} more` : ''}</div></div>`; }).join('')}</div></section>` : ''}
-${a.usual.length ? `<section class="block"><h2>Your usual month</h2><p class="sm mut">A rough guide per category, from ${a.past.length > 1 ? `your last ${a.past.length} months` : monthName(a.past[0])}</p><div class="list">${a.usual.map((u) => `<div>${tile(u.cat)}<span class="t"><span>${cat(u.cat).name}</span><span>${eur(row.byCat[u.cat])} this month</span></span><span class="v">about ${eurRound(u.amt)}</span></div>`).join('')}</div></section>` : `<p class="note" style="margin-top:18px">After your first full month, this page also compares months and shows what you usually spend in each category.</p>`}</main>`;
+${a.usual.length ? `<section class="block"><h2>Your usual month</h2><p class="sm mut">A rough guide per category, from ${C.joinWords(a.past.map(monthName))}</p><div class="list">${a.usual.map((u) => `<div>${tile(u.cat)}<span class="t"><span>${cat(u.cat).name}</span><span>${eur(row.byCat[u.cat])} this month</span></span><span class="v">about ${eurRound(u.amt)}</span></div>`).join('')}</div></section>` : `<p class="note" style="margin-top:18px">To compare months and see what you usually spend, add expenses from past months in the Calendar, starting from the first days of a month. Or wait until your first full month is over.</p>`}</main>`;
 }
 
 // ---------- sheets ----------
@@ -170,29 +170,31 @@ const err = () => `<p class="err" role="alert">${esc(S.err)}</p>`;
 const fail = (m) => { S.err = m; draw(); $('.err', sheet)?.scrollIntoView({ block: 'nearest' }); };
 const money = (l, n, v, ph = '€0') => `<label class="field"><span>${l}</span><input name="${n}" inputmode="decimal" autocomplete="off" placeholder="${ph}" value="${esc(v ?? '')}"></label>`;
 const text = (l, n, v, ph = '') => `<label class="field"><span>${l}</span><input name="${n}" maxlength="60" autocomplete="off" placeholder="${esc(ph)}" value="${esc(v ?? '')}"></label>`;
-const date = (v) => `<label class="field"><span>Date</span><input type="date" name="date" min="${monthOf(s.startDay)}-01" max="${today()}" value="${esc(v)}"></label>`;
+const date = (v) => `<label class="field"><span>Date</span><input type="date" name="date" min="${C.earliest(s)}" max="${today()}" value="${esc(v)}"></label>`;
+const pastHint = () => `<p class="mut sm" style="margin:-6px 0 16px">Dates before ${C.toDate(s.startDay).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}, when you set up the app, don’t change your money left.</p>`;
 const seg = (n, v, opts) => `<div class="seg">${opts.map(([k, l]) => `<button data-act="pick" data-n="${n}" data-v="${esc(k)}" aria-pressed="${k === v}">${esc(l)}</button>`).join('')}</div>`;
 const label = (t) => `<p class="b" style="font-size:15px;margin-bottom:8px;font-weight:600">${t}</p>`;
 const plain = (c) => c == null ? '' : (c / 100).toFixed(c % 100 ? 2 : 0);
-const goodDate = (d) => C.validDay(d || '') && d <= today() && d >= monthOf(s.startDay) + '-01';
+const goodDate = (d) => C.validDay(d || '') && d <= today() && d >= C.earliest(s);
 const goalPick = (d) => seg('goal', d.goal, s.goals.map((g) => [g.id, g.name]));
 const del = (l) => `<button class="btn line" data-act="del">${l}</button>`;
 
 const SHEETS = {
   add: (d) => {
-    const left = C.monthRow(s, monthOf(d.date)).left + (d.was && monthOf(d.wasDate) === monthOf(d.date) ? d.was : 0) - (parseMoney(d.amt) || 0);
-    return `<div class="add-h"><div class="row sp"><button class="icon" data-act="close" aria-label="Close" style="margin-left:-10px">${ic('x', 26, 2.4)}</button><h2 class="sm">${d.id ? 'Edit expense' : ''}</h2><label class="when"><span>${shortDay(d.date)}</span><input type="date" name="date" aria-label="Date" min="${monthOf(s.startDay)}-01" max="${today()}" value="${d.date}"></label></div>
-<div class="amt" aria-live="polite">€${esc(d.amt || '0')}</div><p style="margin-top:4px">${left < 0 ? `${eur(-left)} over budget after this` : `${eur(left)} left after this`}</p></div>
+    const past = C.isPast(s, d.date), same = d.was && !C.isPast(s, d.wasDate) && monthOf(d.wasDate) === monthOf(d.date);
+    const left = past ? 0 : C.monthRow(s, monthOf(d.date)).left + (same ? d.was : 0) - (parseMoney(d.amt) || 0);
+    return `<div class="add-h"><div class="row sp"><button class="icon" data-act="close" aria-label="Close" style="margin-left:-10px">${ic('x', 26, 2.4)}</button><h2 class="sm">${d.id ? 'Edit expense' : ''}</h2><label class="when"><span>${shortDay(d.date)}</span><input type="date" name="date" aria-label="Date" min="${C.earliest(s)}" max="${today()}" value="${d.date}"></label></div>
+<div class="amt" aria-live="polite">€${esc(d.amt || '0')}</div><p style="margin-top:4px">${past ? 'Doesn’t change your money left' : left < 0 ? `${eur(-left)} over budget after this` : `${eur(left)} left after this`}</p></div>
 <div class="add-b"><div class="pick">${SPEND.map((c) => `<button data-act="pick" data-n="cat" data-v="${c.id}" aria-pressed="${c.id === d.cat}"><span class="o">${tile(c.id)}</span>${c.name}</button>`).join('')}</div>
 <input class="inp" name="note" maxlength="60" placeholder="Note (optional)" aria-label="Note" autocomplete="off" value="${esc(d.note || '')}">
 <div class="keys">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '.', 0].map((k) => `<button data-act="key" data-v="${k}"${k === '.' ? ' aria-label="Decimal point"' : ''}>${k}</button>`).join('')}<button data-act="key" data-v="del" aria-label="Delete last digit">${ic('del', 28)}</button></div>
 ${err()}<button class="btn" style="flex:none" data-act="saveExp"${parseMoney(d.amt) && d.cat ? '' : ' disabled'}>${!parseMoney(d.amt) ? 'Enter an amount' : !d.cat ? 'Pick a category' : d.id ? 'Save changes' : 'Save expense'}</button>${d.id ? del('Delete expense') : ''}</div>`;
   },
-  extra: (d) => `${bar(d.id ? 'Edit extra money' : 'Extra money')}<p class="mut" style="margin-bottom:16px">Raises this month’s budget. Your usual income stays the same.</p>
+  extra: (d) => `${bar(d.id ? 'Edit extra money' : 'Extra money')}<p class="mut" style="margin-bottom:16px">Raises the budget of the month you pick. Your usual income stays the same.</p>
 ${money('How much?', 'amt', d.amt)}${label('Where is it from?')}${seg('source', d.source, Object.entries(SOURCES).filter(([k]) => k !== 'savings' || s.goals.length))}
-${d.source === 'savings' ? label('From which goal?') + seg('goal', d.goal, s.goals.map((g) => [g.id, `${g.name}, ${eur(room(g.id, d))}`])) : ''}${text('Note (optional)', 'note', d.note)}${date(d.date)}${err()}<button class="btn" data-act="saveExtra">${d.id ? 'Save changes' : 'Add extra money'}</button>${d.id ? del('Delete') : ''}`,
+${d.source === 'savings' ? label('From which goal?') + seg('goal', d.goal, s.goals.map((g) => [g.id, `${g.name}, ${eur(room(g.id, d))}`])) : ''}${text('Note (optional)', 'note', d.note)}${date(d.date)}${pastHint()}${err()}<button class="btn" data-act="saveExtra">${d.id ? 'Save changes' : 'Add extra money'}</button>${d.id ? del('Delete') : ''}`,
   saveTo: (d) => `${bar(d.id ? 'Edit saving' : 'Add to savings')}${money('How much?', 'amt', d.amt)}${label('For which goal?')}${goalPick(d)}
-${label('Where is it from?')}${seg('from', d.from, [['budget', 'My budget'], ['outside', 'Outside money']])}<p class="mut" style="margin:-6px 0 16px">${d.from === 'budget' ? 'This lowers what you have left this month.' : 'Such as a gift that goes straight into savings. Your monthly budget stays the same.'}</p>${date(d.date)}${err()}<button class="btn" data-act="saveSave">${d.id ? 'Save changes' : 'Add to savings'}</button>${d.id ? del('Delete') : ''}`,
+${label('Where is it from?')}${seg('from', d.from, [['budget', 'My budget'], ['outside', 'Outside money']])}<p class="mut" style="margin:-6px 0 16px">${d.from === 'budget' ? 'This lowers what you have left in that month.' : 'Such as a gift that goes straight into savings. Your monthly budget stays the same.'}</p>${date(d.date)}${pastHint()}${err()}<button class="btn" data-act="saveSave">${d.id ? 'Save changes' : 'Add to savings'}</button>${d.id ? del('Delete') : ''}`,
   goalEdit: (d) => `${bar(d.id ? 'Edit goal' : 'New goal')}${text('What are you saving for?', 'name', d.name, 'Summer vacation')}${money('How much do you need?', 'target', d.target, '€1,000')}${money(d.id ? 'Saved before you added this goal' : 'How much have you already saved?', 'start', d.start)}<p class="mut" style="margin:-4px 0 16px">Money you already had doesn’t change this month’s budget.</p>${err()}<button class="btn" data-act="saveGoal">${d.id ? 'Save changes' : 'Create goal'}</button>${d.id ? del('Delete goal') : ''}`,
   goal: (d) => {
     const g = goalOf(d.id), v = C.goalSaved(s, g.id);
@@ -210,7 +212,7 @@ ${label('Where is it from?')}${seg('from', d.from, [['budget', 'My budget'], ['o
   breakdown: () => {
     const m = monthOf(today()), r = C.monthRow(s, m), xs = s.extras.filter((x) => monthOf(x.date) === m);
     const l = (n, v, sg) => v ? `<div style="min-height:46px"><span class="t"><span>${n}</span></span><span class="v">${sg === '+' ? eur(v, '+') : eur(-v)}</span></div>` : '';
-    return `${bar(monthName(m))}<div class="list">${l('Income', r.income, '+')}${l(m === monthOf(s.startDay) ? 'Money you already had' : `Left over from ${monthName(addMonths(m, -1))}`, r.carry, '+')}${xs.map((x) => extraRow(x, shortDay(x.date) + ', ')).join('')}${l('Fixed bills', r.bills)}${l('Spent before you started the app', r.before)}${l('Spent since', r.spent)}${l('Moved to savings', r.toSavings)}<div><span class="t"><span class="b">${r.left < 0 ? 'Over budget' : 'Left'}</span></span><span class="v" style="font-size:24px">${eur(Math.abs(r.left))}</span></div></div>`.replace('Spent since', r.before ? 'Spent since then' : 'Spent');
+    return `${bar(monthName(m))}<div class="list">${l('Income', r.income, '+')}${l(m === monthOf(s.startDay) ? 'Money you already had' : `Left over from ${monthName(addMonths(m, -1))}`, r.carry, '+')}${xs.map((x) => extraRow(x, shortDay(x.date) + ', ')).join('')}${l('Fixed bills', r.bills)}${l(r.early ? 'Earlier spending not added yet' : 'Spent before you started the app', r.before)}${l('Spent since', r.spent)}${l('Moved to savings', r.toSavings)}<div><span class="t"><span class="b">${r.left < 0 ? 'Over budget' : 'Left'}</span></span><span class="v" style="font-size:24px">${eur(Math.abs(r.left))}</span></div></div>`.replace('Spent since', r.before && !r.early ? 'Spent since then' : 'Spent');
   },
   settings: () => `${bar('Settings')}<div class="list">
 <button data-act="income"><span class="t"><span>Monthly income</span><span>Applies from this month on</span></span><span class="v">${eur(C.valueAt(s.income, monthOf(today())))}</span>${ic('edit', 18)}</button></div>
@@ -341,13 +343,13 @@ const A = {
   },
   saveExp: () => {
     const d = S.d, amt = parseMoney(d.amt); if (!amt || !d.cat) return;
-    if (!goodDate(d.date)) return fail('Pick a date between the start of your first month and today.');
+    if (!goodDate(d.date)) return fail('Pick a date from the last two years, up to today.');
     const e = { id: d.id || C.newId(), date: d.date, amt, cat: d.cat, note: (d.note || '').trim() };
     if (commit((n) => put(n.expenses, e))) { leave(); toast(d.id ? 'Expense changed' : `${eur(amt)} saved to ${cat(d.cat).name}`); }
   },
   saveExtra: () => {
     const d = S.d, amt = parseMoney(d.amt);
-    if (!amt) return fail('Enter an amount, such as 50 or 12.50.'); if (!goodDate(d.date)) return fail('Pick a date between the start of your first month and today.');
+    if (!amt) return fail('Enter an amount, such as 50 or 12.50.'); if (!goodDate(d.date)) return fail('Pick a date from the last two years, up to today.');
     const sv = d.source === 'savings';
     if (sv && amt > room(d.goal, d)) return fail(`${goalOf(d.goal).name} only has ${eur(room(d.goal, d))}.`);
     const x = { id: d.id || C.newId(), date: d.date, amt, source: d.source, note: (d.note || '').trim(), ...(sv ? { goal: d.goal } : {}) };
@@ -355,7 +357,7 @@ const A = {
   },
   saveSave: () => {
     const d = S.d, amt = parseMoney(d.amt);
-    if (!amt) return fail('Enter an amount, such as 50 or 12.50.'); if (!goodDate(d.date)) return fail('Pick a date between the start of your first month and today.');
+    if (!amt) return fail('Enter an amount, such as 50 or 12.50.'); if (!goodDate(d.date)) return fail('Pick a date from the last two years, up to today.');
     if (commitGoals((n) => put(n.saves, { id: d.id || C.newId(), goal: d.goal, amt, date: d.date, from: d.from }), 'You already took some of this money back out, so it can’t be this low.')) { leave(); toast(d.id ? 'Saving changed' : `${eur(amt)} added to ${goalOf(d.goal).name}`); }
   },
   saveGoal: () => {
